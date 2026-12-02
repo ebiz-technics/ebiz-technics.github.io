@@ -357,22 +357,45 @@
     });
   }
 
-  /* ---------- Services page: highlight current section in jump nav ---------- */
+  /* ---------- Services page: highlight current section in jump nav ----------
+     Works from the scroll position (no IntersectionObserver gaps) and only ever
+     scrolls the jump bar itself sideways. Never call scrollIntoView() here: on a
+     sticky bar it also scrolls the page and fights the visitor's own scrolling. */
   function initScrollSpy() {
     const nav = $('.service-jump');
-    if (!nav || !('IntersectionObserver' in window)) return;
-    const links = $$('a', nav);
-    const map = new Map(links.map((a) => [a.getAttribute('href').slice(1), a]));
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach((e) => {
-        if (e.isIntersecting) {
-          links.forEach((l) => l.classList.remove('is-active'));
-          const a = map.get(e.target.id);
-          if (a) { a.classList.add('is-active'); a.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }
-        }
-      });
-    }, { rootMargin: '-45% 0px -50% 0px' });
-    map.forEach((_, id) => { const s = document.getElementById(id); if (s) io.observe(s); });
+    if (!nav) return;
+    const track = $('.container', nav) || nav;
+    const links = $$('a[href^="#"]', nav);
+    const items = links
+      .map((a) => ({ a, section: document.getElementById(a.getAttribute('href').slice(1)) }))
+      .filter((i) => i.section);
+    if (!items.length) return;
+    let current = null;
+    let ticking = false;
+
+    const centerLink = (a) => {
+      if (track.scrollWidth <= track.clientWidth) return; // everything already fits
+      const left = a.offsetLeft - (track.clientWidth - a.offsetWidth) / 2;
+      track.scrollTo({ left: Math.max(0, left), behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+    };
+
+    const update = () => {
+      ticking = false;
+      const line = nav.getBoundingClientRect().bottom + window.innerHeight * 0.25;
+      let active = null;
+      for (const i of items) if (i.section.getBoundingClientRect().top <= line) active = i;
+      // at the very bottom of the page, the last section is the current one
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) active = items[items.length - 1];
+      if (active === current) return;
+      current = active;
+      links.forEach((l) => { l.classList.toggle('is-active', l === (active && active.a)); });
+      links.forEach((l) => { if (active && l === active.a) l.setAttribute('aria-current', 'true'); else l.removeAttribute('aria-current'); });
+      if (active) centerLink(active.a);
+    };
+    const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    update();
   }
 
   /* ---------- Timeline progress line (About page) ---------- */
